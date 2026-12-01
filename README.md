@@ -1,39 +1,22 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/CodeClarityCE/identity/blob/main/logo/vectorized/logo_name_white.svg">
-  <source media="(prefers-color-scheme: light)" srcset="https://github.com/CodeClarityCE/identity/blob/main/logo/vectorized/logo_name_black.svg">
-  <img alt="codeclarity-logo" src="https://github.com/CodeClarityCE/identity/blob/main/logo/vectorized/logo_name_black.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CodeClarityCE/identity/main/logo/vectorized/logo_name_white.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/CodeClarityCE/identity/main/logo/vectorized/logo_name_black.svg">
+  <img alt="CodeClarity logo" src="https://raw.githubusercontent.com/CodeClarityCE/identity/main/logo/vectorized/logo_name_black.svg">
 </picture>
 
-# CodeClarity Deployment Guide
+# Install CodeClarity
 
 **Secure your software, empower your team.**
 
-[![License](https://img.shields.io/github/license/codeclarityce/codeclarity-dev)](LICENSE.txt)
+[![License](https://img.shields.io/github/license/codeclarityce/deployment)](LICENSE)
 [![Website](https://img.shields.io/badge/Website-Visit-blue)](https://www.codeclarity.io)
 
-## 🚀 What is CodeClarity?
-
-CodeClarity is a **powerful, open-source security analysis platform** that serves as an alternative to Snyk, Checkmarx, and Black Duck. It provides:
-
-- **⚡ Fast source code analysis** - Identify dependencies, licenses, and vulnerabilities instantly
-- **🏠 Full on-premises control** - Your code never leaves your environment
-- **🔗 CI/CD integration** - Seamlessly integrates with GitHub Actions, Jenkins, and more
-- **🧩 Extensible plugin system** - Create custom analysis pipelines with modular plugins
-- **📊 Comprehensive reporting** - SBOM generation, vulnerability detection, license compliance
-
-### Current Plugin Ecosystem
-
-- **Built-in Plugins**: SBOM builder, vulnerability finder, license finder
-- **External Integrations**: CodeQL support (optional, x86_64 only)
-- **Expanding Library**: More plugins coming soon
-
-![CodeClarity Platform Overview](https://github.com/CodeClarityCE/identity/blob/main/illustration/rasterized/demo_illu.png)
+This is the operator guide for [CodeClarity](https://github.com/CodeClarityCE/codeclarity-dev), the open-source, self-hosted software composition analysis (SCA) platform: SBOM generation, vulnerability detection and license compliance for your projects, on your own servers. It installs a released instance with Docker Compose, then covers TLS, ports, secrets, optional components, monitoring and upgrades. To work on CodeClarity itself, see the [development guide](https://github.com/CodeClarityCE/codeclarity-dev/blob/develop/CONTRIBUTING.md) instead.
 
 <details open="open">
 <summary>Table of Contents</summary>
 
-- [CodeClarity Deployment Guide](#codeclarity-deployment-guide)
-  - [🚀 What is CodeClarity?](#-what-is-codeclarity)
+- [Install CodeClarity](#install-codeclarity)
   - [📋 System Requirements](#-system-requirements)
   - [✅ Support Matrix](#-support-matrix)
   - [⚡ Install](#-install)
@@ -70,13 +53,7 @@ Nothing else is needed on the host: no git, git-lfs, openssl or installer script
 
 A CI job on an arm64 runner runs the default stack with the knowledge dump and the Default Analyzer on an npm project of about 1,000 dependencies. It fails if a container is killed for running out of memory, the stack's peak memory goes over 6.5 GiB, UI pages or API calls go over 1 s at p95 while the analysis runs, or the analysis does not finish.
 
-| Measure                                         | Target                                          | Measured                       |
-| ----------------------------------------------- | ----------------------------------------------- | ------------------------------ |
-| Stack peak memory during an analysis            | at most 6.5 GiB                                 | pending the first baseline run |
-| Containers killed for running out of memory     | none                                            | pending the first baseline run |
-| UI pages and API calls, p95, during an analysis | under 1 s                                       | pending the first baseline run |
-| Default Analyzer, about 1,000 npm dependencies  | finishes                                        | pending the first baseline run |
-| Analysis time                                   | recorded only; the runner is faster than a Pi 5 | pending the first baseline run |
+Its measurements will be listed here once the first baseline run has recorded them.
 
 ## ✅ Support Matrix
 
@@ -284,7 +261,7 @@ It updates every six hours. To update now, run `docker compose run --rm service-
 
 ## 🤝 Contributing
 
-If you'd like to contribute code or documentation, please see [CONTRIBUTING.md](https://github.com/CodeClarityCE/codeclarity-dev/blob/develop/CONTRIBUTING.md) for guidelines on how to do so.
+To contribute code or documentation, see the [development guide](https://github.com/CodeClarityCE/codeclarity-dev/blob/develop/CONTRIBUTING.md) for guidelines on how to do so.
 
 ## 🐛 Reporting Issues
 
