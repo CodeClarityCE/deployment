@@ -118,7 +118,7 @@ Automatic certificates for a public `DOMAIN` need ports 80 and 443 reachable fro
 
 ## 🔐 Secrets
 
-Every secret is generated on first start into the `codeclarity_secrets` Docker volume and never regenerated: the Postgres, role, pgbouncer and RabbitMQ passwords, the JWT signing keys, the internal certificate authority with the Postgres and RabbitMQ certificates, the cookie secret and the Grafana admin password. Each service mounts a volume holding only what it reads. No secret lives in this repository or in `.env`.
+Every secret is generated on first start into the `codeclarity_secrets` Docker volume and never regenerated: the Postgres, role, pgbouncer and RabbitMQ passwords, the JWT signing keys, the internal certificate authority with the Postgres and RabbitMQ certificates, the cookie secret, the Grafana admin password, and the key that encrypts secrets the API stores (such as model endpoint keys), which only the API mounts (and the AI scan service, once it ships). Each service mounts a volume holding only what it reads. No secret lives in this repository or in `.env`.
 
 The Grafana admin password (user `admin`) is printed by:
 
@@ -126,7 +126,7 @@ The Grafana admin password (user `admin`) is printed by:
 docker compose run --rm --no-deps --entrypoint cat grafana /run/codeclarity/admin_password
 ```
 
-Back up the `codeclarity_secrets` volume with the database: a restored database without its secrets locks the services out.
+Back up the `codeclarity_secrets` volume with the database: a restored database without its secrets locks the services out, and stored keys cannot be decrypted without that encryption key.
 
 ## 🦊 Self-Hosted GitLab
 
