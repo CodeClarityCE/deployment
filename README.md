@@ -165,6 +165,8 @@ AI_SCAN_ALLOWED_PRIVATE_HOSTS=192.168.1.20,ollama.lan
 
 Entries are host names or IP addresses, comma-separated, matched against the host of the endpoint URL (without the port). For an Ollama on the Docker host, start it listening on the host's LAN address (`OLLAMA_HOST=0.0.0.0`), use `http://<that address>:11434` as the base URL and list that address. Only list hosts you run.
 
+An Anthropic endpoint is hosted: before it is saved, and again when its kind, model or base URL changes, an organization ADMIN reads what is sent, to whom and for how long, and ticks that they are authorized to send the organization's source code to Anthropic. The consent is recorded with the ADMIN, time and text version, and each hosted scan pins it in its record. Withdrawing consent on the endpoint disables it and stops its active scans; it stops future sending but cannot recall code already sent, which stays under the provider's terms. CodeClarity's own copy in scan records expires after `AI_SCAN_RECORD_RETENTION_DAYS` (default 90), or at once when the scans are deleted. An ADMIN can also keep a project off hosted endpoints in its settings.
+
 Scans wait in a queue until a scan service replica is free and their endpoint has room. An endpoint's **max concurrent scans** sets that room; Ollama endpoints with the same base URL share it, across organizations, at the smallest value among them. A project runs one active scan (queued, running or waiting) at a time, and an organization `AI_SCAN_MAX_ACTIVE_PER_ORG` (default 2).
 
 ## 🧩 Optional Components
