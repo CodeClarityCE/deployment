@@ -165,6 +165,8 @@ AI_SCAN_ALLOWED_PRIVATE_HOSTS=192.168.1.20,ollama.lan
 
 Entries are host names or IP addresses, comma-separated, matched against the host of the endpoint URL (without the port). For an Ollama on the Docker host, start it listening on the host's LAN address (`OLLAMA_HOST=0.0.0.0`), use `http://<that address>:11434` as the base URL and list that address. Only list hosts you run.
 
+Scans wait in a queue until a scan service replica is free and their endpoint has room. An endpoint's **max concurrent scans** sets that room; Ollama endpoints with the same base URL share it, across organizations, at the smallest value among them. A project runs one active scan (queued, running or waiting) at a time, and an organization `AI_SCAN_MAX_ACTIVE_PER_ORG` (default 2).
+
 ## 🧩 Optional Components
 
 Two components are off by default, so a small machine spends its memory on analyses. Each has a Compose profile that turns it on:
