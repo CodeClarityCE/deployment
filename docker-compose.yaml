@@ -65,6 +65,7 @@ x-api-env: &api-env
   CLICKUP_CLIENT_ID: ${CLICKUP_CLIENT_ID:-}
   CLICKUP_CLIENT_SECRET: ${CLICKUP_CLIENT_SECRET:-}
   GITLAB_ALLOWED_PRIVATE_HOSTS: ${GITLAB_ALLOWED_PRIVATE_HOSTS:-}
+  AI_SCANS_PREVIEW: ${AI_SCANS_PREVIEW:-false}
   MAIL_HOST: ${MAIL_HOST:-localhost}
   MAIL_PORT: ${MAIL_PORT:-465}
   MAIL_AUTH_USER: ${MAIL_AUTH_USER:-noreply@localhost}
@@ -476,6 +477,60 @@ services:
           cpus: "0.5"
           memory: 96M
 
+  # Optional: AI scans (preview), only with `--profile ai-scans` (or COMPOSE_PROFILES=ai-scans) and
+  # AI_SCANS_PREVIEW=true. One replica pair: the worker, and its tools container, which has no network
+  # and no secrets and reads the scan's source read-only. A second pair is a copy of both with -2 names.
+  service-ai-scan-1:
+    image: codeclarityce/service-ai-scan
+    profiles: ["ai-scans"]
+    restart: always
+    entrypoint: *with-secrets
+    command: ["./service-ai-scan"]
+    environment:
+      <<: *service-env
+      GOMEMLIMIT: 400MiB
+      AI_SCAN_REPLICAS: ${AI_SCAN_REPLICAS:-1}
+      AI_SCAN_ENDPOINT: ollama
+      AI_SCAN_OLLAMA_BASE_URL: ${AI_SCAN_OLLAMA_BASE_URL:-}
+      AI_SCAN_OLLAMA_MODEL: ${AI_SCAN_OLLAMA_MODEL:-}
+      AI_SCAN_OLLAMA_CONTEXT_LENGTH: ${AI_SCAN_OLLAMA_CONTEXT_LENGTH:-131072}
+    depends_on:
+      <<: *backend-depends
+      ai-scan-tools-1:
+        condition: service_started
+    volumes:
+      - secrets-ai-scan:/run/codeclarity:ro
+      - projects:/private:ro
+      - ai-scan-records:/records
+      - ai-scan-scratch-1:/scratch
+      - ai-scan-socket-1:/run/ai-scan-tools
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 480M
+
+  ai-scan-tools-1:
+    image: codeclarityce/service-ai-scan
+    profiles: ["ai-scans"]
+    restart: always
+    command: ["tools-server"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ai-scan-scratch-1:/scratch:ro
+      - ai-scan-socket-1:/run/ai-scan-tools
+      - type: tmpfs
+        target: /tmp
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2G
+          pids: 256
+
   service-notifier:
     image: codeclarityce/service-notifier
     restart: always
@@ -761,7 +816,7 @@ volumes:
   secrets-migrate:
   secrets-api:
   secrets-api-jwt:
-  # SECRETS_ENCRYPTION_KEY: mounted only by the api service; secrets-ai-scan waits for service-ai-scan.
+  # SECRETS_ENCRYPTION_KEY: mounted by the api service and, in secrets-ai-scan, by service-ai-scan.
   secrets-api-secrets-key:
   secrets-ai-scan:
   secrets-service:
@@ -779,5 +834,9 @@ volumes:
   db_data_container:
 
   projects:
+  # AI scan records and source archives, and each replica pair's unpacked source and tools socket.
+  ai-scan-records:
+  ai-scan-scratch-1:
+  ai-scan-socket-1:
   prometheus_data:
   grafana_data:

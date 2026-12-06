@@ -35,7 +35,7 @@
     {
       "vhost": "/",
       "name": "dlx",
-      "pattern": "^(api_request|downloader_dispatcher|plugins_dispatcher|dispatcher_.*)$",
+      "pattern": "^(api_request|downloader_dispatcher|plugins_dispatcher|dispatcher_.*|ai_scan_steps)$",
       "apply-to": "queues",
       "priority": 0,
       "definition": {
