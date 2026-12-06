@@ -136,6 +136,8 @@ services:
       - secrets-migrate:/secrets/migrate
       - secrets-api:/secrets/api
       - secrets-api-jwt:/secrets/api-jwt
+      - secrets-api-secrets-key:/secrets/api-secrets-key
+      - secrets-ai-scan:/secrets/ai-scan
       - secrets-service:/secrets/service
       - secrets-follower:/secrets/follower
       - secrets-plugin:/secrets/plugin
@@ -344,6 +346,7 @@ services:
     volumes:
       - secrets-api:/home/codeclarity/app/env:ro
       - secrets-api-jwt:/home/codeclarity/app/jwt:ro
+      - secrets-api-secrets-key:/home/codeclarity/app/secrets-key:ro
       - projects:/home/codeclarity/private
     deploy:
       resources:
@@ -758,6 +761,9 @@ volumes:
   secrets-migrate:
   secrets-api:
   secrets-api-jwt:
+  # SECRETS_ENCRYPTION_KEY: mounted only by the api service; secrets-ai-scan waits for service-ai-scan.
+  secrets-api-secrets-key:
+  secrets-ai-scan:
   secrets-service:
   secrets-follower:
   secrets-plugin:
