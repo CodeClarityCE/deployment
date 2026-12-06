@@ -65,7 +65,6 @@ x-api-env: &api-env
   CLICKUP_CLIENT_ID: ${CLICKUP_CLIENT_ID:-}
   CLICKUP_CLIENT_SECRET: ${CLICKUP_CLIENT_SECRET:-}
   GITLAB_ALLOWED_PRIVATE_HOSTS: ${GITLAB_ALLOWED_PRIVATE_HOSTS:-}
-  AI_SCANS_PREVIEW: ${AI_SCANS_PREVIEW:-false}
   MAIL_HOST: ${MAIL_HOST:-localhost}
   MAIL_PORT: ${MAIL_PORT:-465}
   MAIL_AUTH_USER: ${MAIL_AUTH_USER:-noreply@localhost}
@@ -477,9 +476,9 @@ services:
           cpus: "0.5"
           memory: 96M
 
-  # Optional: AI scans (preview), only with `--profile ai-scans` (or COMPOSE_PROFILES=ai-scans) and
-  # AI_SCANS_PREVIEW=true. One replica pair: the worker, and its tools container, which has no network
-  # and no secrets and reads the scan's source read-only. A second pair is a copy of both with -2 names.
+  # Optional: AI scans (preview), only with `--profile ai-scans` (or COMPOSE_PROFILES=ai-scans); each
+  # organization then turns them on in its settings. One replica pair: the worker, and its tools
+  # container, which has no network and no secrets and reads the scan's source read-only. A second pair is a copy of both with -2 names.
   service-ai-scan-1:
     image: codeclarityce/service-ai-scan
     profiles: ["ai-scans"]
