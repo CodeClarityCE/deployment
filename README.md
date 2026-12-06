@@ -140,6 +140,31 @@ GITLAB_ALLOWED_PRIVATE_HOSTS=gitlab.internal.example,10.0.0.5
 
 Entries are host names or IP addresses, comma-separated, matched against the host of the instance URL (without the port). Only list hosts you run: a listed host may resolve to any address. Empty by default.
 
+## 🤖 AI Scans (preview)
+
+AI scans are off by default. Start their services with the `ai-scans` profile (`COMPOSE_PROFILES=ai-scans` in `.env`), then an organization ADMIN turns AI scans on in organization settings and adds a model endpoint on the same card. Each organization uses only its own endpoints. Verify checks the values before saving, Test connection checks a saved endpoint again, and the service checks every endpoint every 10 minutes and before each scan.
+
+An Ollama endpoint must serve at least 131,072 tokens of context. Build its model tag from this Modelfile (the measured configuration: Qwen4-35B-A3B; the scan sends its own sampling settings and seed):
+
+```text
+FROM qwen4:35b-a3b
+PARAMETER num_ctx 131072
+```
+
+```bash
+ollama create qwen4-35b-a3b-scan:128k -f Modelfile
+```
+
+Enter `qwen4-35b-a3b-scan:128k` as the endpoint's model. The start dialog labels an Ollama endpoint "measured" when its tag names `qwen4-35b-a3b`; any other model is "unmeasured".
+
+Endpoint URLs on private, loopback or link-local addresses (cloud metadata included) are refused, by the API when saving or verifying and by the scan service on every connection, so an organization cannot reach internal services through a scan. An Ollama on the Docker host or your LAN needs its host listed in `.env`, then `docker compose up -d`:
+
+```bash
+AI_SCAN_ALLOWED_PRIVATE_HOSTS=192.168.1.20,ollama.lan
+```
+
+Entries are host names or IP addresses, comma-separated, matched against the host of the endpoint URL (without the port). For an Ollama on the Docker host, start it listening on the host's LAN address (`OLLAMA_HOST=0.0.0.0`), use `http://<that address>:11434` as the base URL and list that address. Only list hosts you run.
+
 ## 🧩 Optional Components
 
 Two components are off by default, so a small machine spends its memory on analyses. Each has a Compose profile that turns it on:
