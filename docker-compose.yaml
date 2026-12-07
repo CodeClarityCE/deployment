@@ -482,9 +482,9 @@ services:
           cpus: "0.5"
           memory: 96M
 
-  # Optional: AI scans (preview), only with `--profile ai-scans` (or COMPOSE_PROFILES=ai-scans); each
-  # organization then turns them on in its settings. One replica pair: the worker, and its tools
-  # container, which has no network and no secrets and reads the scan's source read-only. A second pair is a copy of both with -2 names.
+  # Optional: AI scans (preview), with the ai-scans profile; organizations then turn them on.
+  # One replica pair: the worker, and its tools container (no network, no secrets, read-only source).
+  # A second pair copies both with -2 names (see README).
   service-ai-scan-1:
     image: codeclarityce/service-ai-scan
     profiles: ["ai-scans"]
@@ -518,6 +518,7 @@ services:
     profiles: ["ai-scans"]
     restart: always
     command: ["tools-server"]
+    user: "1000:1000"
     network_mode: none
     read_only: true
     cap_drop: [ALL]
