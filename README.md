@@ -140,6 +140,40 @@ GITLAB_ALLOWED_PRIVATE_HOSTS=gitlab.internal.example,10.0.0.5
 
 Entries are host names or IP addresses, comma-separated, matched against the host of the instance URL (without the port). Only list hosts you run: a listed host may resolve to any address. Empty by default.
 
+## 🤖 AI Scans (preview)
+
+AI scans are off by default. Start their services with the `ai-scans` profile (`COMPOSE_PROFILES=ai-scans` in `.env`), then an organization ADMIN turns AI scans on in organization settings and adds a model endpoint on the same card. Each organization uses only its own endpoints. Verify checks the values before saving, Test connection checks a saved endpoint again, and the service checks every endpoint every 10 minutes and before each scan.
+
+An Ollama endpoint must serve at least 131,072 tokens of context. Build its model tag from this Modelfile (the measured configuration: Qwen4-35B-A3B with the measured sampling and seed). The scan sends no sampling settings of its own, so the Modelfile's values are the ones used, and the scan record notes that sampling came from the Modelfile:
+
+```text
+FROM qwen4:35b-a3b
+PARAMETER num_ctx 131072
+PARAMETER temperature 1.0
+PARAMETER top_p 0.95
+PARAMETER seed 4242
+```
+
+```bash
+ollama create qwen4-35b-a3b-scan:128k -f Modelfile
+```
+
+Enter `qwen4-35b-a3b-scan:128k` as the endpoint's model. The start dialog labels an Ollama endpoint "measured" when its tag names `qwen4-35b-a3b`; any other model is "unmeasured".
+
+Endpoint URLs on private, loopback or link-local addresses (cloud metadata included) are refused, by the API when saving or verifying and by the scan service on every connection, so an organization cannot reach internal services through a scan. An Ollama on the Docker host or your LAN needs its host listed in `.env`, then `docker compose up -d`:
+
+```bash
+AI_SCAN_ALLOWED_PRIVATE_HOSTS=192.168.1.20,ollama.lan
+```
+
+Entries are host names or IP addresses, comma-separated, matched against the host of the endpoint URL (without the port). For an Ollama on the Docker host, start it listening on the host's LAN address (`OLLAMA_HOST=0.0.0.0`), use `http://<that address>:11434` as the base URL and list that address. Only list hosts you run.
+
+An Anthropic endpoint is hosted: before it is saved, and again when its kind, model or base URL changes, an organization ADMIN reads what is sent, to whom and for how long, and ticks that they are authorized to send the organization's source code to Anthropic. The consent is recorded with the ADMIN, time and text version, and each hosted scan pins it in its record. Withdrawing consent on the endpoint disables it and stops its active scans; it stops future sending but cannot recall code already sent, which stays under the provider's terms. CodeClarity's own copy in scan records expires after `AI_SCAN_RECORD_RETENTION_DAYS` (default 90), or at once when the scans are deleted. An ADMIN can also keep a project off hosted endpoints in its settings.
+
+Scans wait in a queue until a scan service replica is free and their endpoint has room. An endpoint's **max concurrent scans** sets that room; Ollama endpoints with the same base URL share it, across organizations, at the smallest value among them. A scan waiting at a checkpoint frees its room; once answered, it queues again until there is room. A project runs one active scan (queued, running or waiting) at a time, and an organization `AI_SCAN_MAX_ACTIVE_PER_ORG` (default 2).
+
+One replica pair (`service-ai-scan-1` and `ai-scan-tools-1`) runs one scan at a time. To run two scans at once, add a second pair in a `docker-compose.override.yaml` next to `docker-compose.yaml`: copy both services with `-2` names, give the copies their own `ai-scan-scratch-2` and `ai-scan-socket-2` volumes (declared under `volumes:`), point `service-ai-scan-2`'s `depends_on` at `ai-scan-tools-2`, keep the shared `ai-scan-records` volume, then set `AI_SCAN_REPLICAS=2` in `.env` and run `docker compose up -d`. Each worker logs a warning naming both numbers while `AI_SCAN_REPLICAS` differs from the workers listening on the step queue. Record downloads go through `service-ai-scan-1`, so keep that pair running.
+
 ## 🧩 Optional Components
 
 Two components are off by default, so a small machine spends its memory on analyses. Each has a Compose profile that turns it on:
