@@ -140,7 +140,7 @@ Docker can hide client addresses in the same way, with no proxy of yours:
 
 ## 🔐 Secrets
 
-Every secret is generated on first start into the `codeclarity_secrets` Docker volume and never regenerated: the Postgres, role, pgbouncer and RabbitMQ passwords, the JWT signing keys, the internal certificate authority with the Postgres and RabbitMQ certificates, the cookie secret, the Grafana admin password, and the key that encrypts secrets the API stores (such as model endpoint keys), which only the API mounts (and the AI scan service, once it ships). Each service mounts a volume holding only what it reads. No secret lives in this repository or in `.env`.
+Every secret is generated on first start into the `codeclarity_secrets` Docker volume and never regenerated: the Postgres, role, pgbouncer and RabbitMQ passwords, the JWT signing keys, the internal certificate authority with the Postgres and RabbitMQ certificates, the cookie secret, the Grafana admin password, and the key that encrypts secrets the API stores (GitHub and GitLab integration tokens, ticket integration credentials and model endpoint keys), which only the API, the `migrate` job, the downloader and the AI scan service mount. Each service mounts a volume holding only what it reads. No secret lives in this repository or in `.env`.
 
 The Grafana admin password (user `admin`) is printed by:
 
@@ -148,7 +148,7 @@ The Grafana admin password (user `admin`) is printed by:
 docker compose run --rm --no-deps --entrypoint cat grafana /run/codeclarity/admin_password
 ```
 
-Back up the `codeclarity_secrets` volume with the database: a restored database without its secrets locks the services out, and stored keys cannot be decrypted without that encryption key.
+Back up the `codeclarity_secrets` volume with the database: a restored database without its secrets locks the services out, and stored keys cannot be decrypted without that encryption key. If the encryption key is lost, the encrypted secrets are lost with it: private repositories stop cloning and ticket integrations stop syncing until an organization admin enters each token again.
 
 ## 🦊 Self-Hosted GitLab
 
@@ -306,6 +306,10 @@ It updates every six hours. To update now, run `docker compose run --rm service-
 - Upgrading from a release that accepted any GitLab instance URL: an integration on a private address, or on plain `http`, now fails with `IntegrationInstanceUrlNotAllowed` until its host is listed in `GITLAB_ALLOWED_PRIVATE_HOSTS` (see [Self-Hosted GitLab](#-self-hosted-gitlab)). GitLab instances on public `https` addresses, such as gitlab.com, need nothing.
 - Upgrading from a release that kept sign-ins in the browser's storage: every user signs in once after the upgrade. The API now sets sign-ins as `Secure` cookies and refuses them on requests from other sites, so serve the app and `/api/*` from one HTTPS origin, as the shipped Caddyfile does. A proxy in front of Caddy must pass the browser's `Host` header through unchanged. Organization tokens are unchanged.
 - Upgrading to a release that limits sign-ins per client address: if a proxy or load balancer runs in front of Caddy, set `TRUSTED_PROXIES` in `.env` before you upgrade (see [Behind a proxy](#behind-a-proxy)). Otherwise all its users share one limit, and one client can keep everyone from signing in. Without such a proxy, nothing changes.
+- Upgrading to a release that encrypts integration secrets: **back up the database and the `codeclarity_secrets` volume first, and keep the two together**. The `migrate` job encrypts the stored GitHub and GitLab tokens and the ClickUp, Jira and Linear credentials with the key in that volume, all or nothing. If it stops because the key is missing or invalid, nothing was changed: restore the `codeclarity_secrets` volume and run `docker compose up -d` again.
+  - An older release cannot read the encrypted values. To go back, restore both backups, not only the older Compose file.
+  - Analyses started while the stack upgrades may fail to clone; start them again afterwards.
+  - Backups made before the upgrade still hold the tokens in plain text: keep them as safe as the tokens, or replace the tokens after the upgrade.
 - `docker compose down`: stop the stack. Data and secrets stay in their volumes.
 - `docker compose logs -f <service>`: follow a service's logs.
 - `docker compose pull`: download the images again.

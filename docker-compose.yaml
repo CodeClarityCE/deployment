@@ -142,6 +142,7 @@ services:
       - secrets-api-jwt:/secrets/api-jwt
       - secrets-api-secrets-key:/secrets/api-secrets-key
       - secrets-ai-scan:/secrets/ai-scan
+      - secrets-downloader:/secrets/downloader
       - secrets-service:/secrets/service
       - secrets-follower:/secrets/follower
       - secrets-plugin:/secrets/plugin
@@ -289,6 +290,8 @@ services:
       PG_DB_ADMIN_USER: postgres
     volumes:
       - secrets-migrate:/home/codeclarity/app/env:ro
+      # A migration encrypts stored integration secrets.
+      - secrets-api-secrets-key:/home/codeclarity/app/secrets-key:ro
     depends_on:
       db:
         condition: service_healthy
@@ -440,7 +443,8 @@ services:
     depends_on: *backend-depends
     volumes:
       - projects:/private
-      - secrets-service:/run/codeclarity:ro
+      # The service secrets plus the key that opens integration tokens.
+      - secrets-downloader:/run/codeclarity:ro
     deploy:
       resources:
         limits:
@@ -822,9 +826,11 @@ volumes:
   secrets-migrate:
   secrets-api:
   secrets-api-jwt:
-  # SECRETS_ENCRYPTION_KEY: mounted by the api service and, in secrets-ai-scan, by service-ai-scan.
+  # SECRETS_ENCRYPTION_KEY: mounted by the api service and the migrate job and, in secrets-ai-scan
+  # and secrets-downloader, by service-ai-scan and service-downloader.
   secrets-api-secrets-key:
   secrets-ai-scan:
+  secrets-downloader:
   secrets-service:
   secrets-follower:
   secrets-plugin:
