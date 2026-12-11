@@ -371,6 +371,8 @@ services:
       CADDY_ACME_CA: ${ACME_CA:+acme_ca ${ACME_CA:-}}
       # ":<port>" when HTTPS is published on a port other than 443, for the HTTP redirect.
       CADDY_HTTPS_PORT: ${HTTPS_PORT:+:${HTTPS_PORT}}
+      # The proxies in front of Caddy whose X-Forwarded-For it believes; none by default.
+      CADDY_TRUSTED_PROXIES: ${TRUSTED_PROXIES:+trusted_proxies static ${TRUSTED_PROXIES:-}}
     # The public certificate as a label, so a renewed one recreates the container.
     labels:
       io.codeclarity.tls-cert: ${TLS_CERT:-}

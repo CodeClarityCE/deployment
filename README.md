@@ -116,6 +116,26 @@ The instance is then at `https://<DOMAIN>:8443`, and `http://<DOMAIN>:8080` redi
 
 Automatic certificates for a public `DOMAIN` need ports 80 and 443 reachable from the internet as themselves. Behind other ports, use your own certificate (`TLS_CERT` and `TLS_KEY`, see [TLS](#-tls)), or forward 80 and 443 to the published ports.
 
+### Behind a proxy
+
+The API limits sign-ins, registrations and account emails per client address, so it needs the address of each user. When a proxy or load balancer runs in front of Caddy, list it in `.env`, then `docker compose up -d`:
+
+```bash
+TRUSTED_PROXIES="10.0.0.5 192.168.10.0/24"
+```
+
+- Separate addresses and ranges with spaces. With several proxies in a row, list them all.
+- The proxy must add the client's address to `X-Forwarded-For` and pass the browser's `Host` header through unchanged.
+- Use the address Caddy sees the proxy at: `remote_ip` in `docker compose logs frontend`. `client_ip` on the same line is the address the API gets, so check there that it is the user's.
+- List only proxies, because a listed address can claim any client address. For a proxy on the same host, Caddy may see the gateway of the Docker network. Other clients can have that address too. List it only when nothing but the proxy can reach the published ports.
+
+Without this setting, Caddy ignores `X-Forwarded-For`. Every user behind the proxy then counts as one client, and together they get 20 sign-ins a minute.
+
+Docker can hide client addresses in the same way, with no proxy of yours:
+
+- **IPv6:** the stack's network is IPv4-only, so by default Docker [passes connections to the host's IPv6 addresses on to the container's IPv4 address](https://docs.docker.com/engine/network/port-publishing/) through its userland proxy. Caddy may then see one gateway address for all IPv6 clients, which share one limit. If that matters, publish the instance on IPv4 only (no `AAAA` record for `DOMAIN`).
+- **Rootless Docker:** published ports [do not pass on client addresses by default](https://docs.docker.com/engine/security/rootless/troubleshoot/#docker-run--p-does-not-propagate-source-ip-addresses).
+
 ## 🔐 Secrets
 
 Every secret is generated on first start into the `codeclarity_secrets` Docker volume and never regenerated: the Postgres, role, pgbouncer and RabbitMQ passwords, the JWT signing keys, the internal certificate authority with the Postgres and RabbitMQ certificates, the cookie secret, the Grafana admin password, and the key that encrypts secrets the API stores (such as model endpoint keys), which only the API mounts (and the AI scan service, once it ships). Each service mounts a volume holding only what it reads. No secret lives in this repository or in `.env`.
@@ -283,6 +303,7 @@ It updates every six hours. To update now, run `docker compose run --rm service-
 - Upgrading from a release with GitHub and GitLab sign-in settings: sign-in with GitHub or GitLab is gone (it never worked), so `GITHUB_AUTH_*` and `GITLAB_AUTH_*` in `.env` are unused and can go. GitHub and GitLab integrations, which use access tokens, are unchanged. A user who signed up with GitHub or GitLab signs in with a password once you set one: `docker compose run --rm api create-user --email <their email> --name "First Last" --password '...' --reset-password`.
 - Upgrading from a release that accepted any GitLab instance URL: an integration on a private address, or on plain `http`, now fails with `IntegrationInstanceUrlNotAllowed` until its host is listed in `GITLAB_ALLOWED_PRIVATE_HOSTS` (see [Self-Hosted GitLab](#-self-hosted-gitlab)). GitLab instances on public `https` addresses, such as gitlab.com, need nothing.
 - Upgrading from a release that kept sign-ins in the browser's storage: every user signs in once after the upgrade. The API now sets sign-ins as `Secure` cookies and refuses them on requests from other sites, so serve the app and `/api/*` from one HTTPS origin, as the shipped Caddyfile does. A proxy in front of Caddy must pass the browser's `Host` header through unchanged. Organization tokens are unchanged.
+- Upgrading to a release that limits sign-ins per client address: if a proxy or load balancer runs in front of Caddy, set `TRUSTED_PROXIES` in `.env` before you upgrade (see [Behind a proxy](#behind-a-proxy)). Otherwise all its users share one limit, and one client can keep everyone from signing in. Without such a proxy, nothing changes.
 - `docker compose down`: stop the stack. Data and secrets stay in their volumes.
 - `docker compose logs -f <service>`: follow a service's logs.
 - `docker compose pull`: download the images again.
