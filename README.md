@@ -29,6 +29,7 @@ This is the operator guide for [CodeClarity](https://github.com/CodeClarityCE/co
   - [📈 Monitoring](#-monitoring)
   - [📏 Larger Instances](#-larger-instances)
   - [📚 Knowledge Database](#-knowledge-database)
+  - [💾 Back Up and Restore](#-back-up-and-restore)
   - [🔄 Upgrade and Maintain](#-upgrade-and-maintain)
   - [🤝 Contributing](#-contributing)
   - [🐛 Reporting Issues](#-reporting-issues)
@@ -148,7 +149,7 @@ The Grafana admin password (user `admin`) is printed by:
 docker compose run --rm --no-deps --entrypoint cat grafana /run/codeclarity/admin_password
 ```
 
-Back up the `codeclarity_secrets` volume with the database: a restored database without its secrets locks the services out, and stored keys cannot be decrypted without that encryption key. If the encryption key is lost, the encrypted secrets are lost with it: private repositories stop cloning and ticket integrations stop syncing until an organization admin enters each token again.
+[Back up the `codeclarity_secrets` volume with the database](#-back-up-and-restore): a restored database without its secrets locks the services out, and stored keys cannot be decrypted without that encryption key. If the encryption key is lost, the encrypted secrets are lost with it: private repositories stop cloning and ticket integrations stop syncing until an organization admin enters each token again.
 
 ## 🦊 Self-Hosted GitLab
 
@@ -293,6 +294,55 @@ The knowledge database is restored from the `codeclarityce/knowledge-dump` image
 
 It updates every six hours. To update now, run `docker compose run --rm service-knowledge ./plugin -knowledge -action update` (`make knowledge-update` in a clone of this repository). Use `-action update-osv` (`make knowledge-update ACTION=update-osv`) to update only the OSV advisories. If a scheduled update is running, the command exits with an error; run it again once that update is done.
 
+## 💾 Back Up and Restore
+
+Back up the database and the `codeclarity_secrets` volume together, with the stack stopped: neither is of use without the other. Run these commands in the directory that holds `docker-compose.yaml` and `.env`.
+
+**Back up**, into a new `backup` directory only you can read. It needs up to as much free space as the database takes. The commands stop at the first error:
+
+```bash
+(
+  set -e
+  docker volume inspect codeclarity_db_data_container codeclarity_secrets >/dev/null
+  mkdir -m 700 backup
+  cp docker-compose.yaml .env backup/
+  docker compose down
+  for volume in db_data_container secrets; do
+    docker run --rm -v "codeclarity_$volume:/data:ro" alpine:3.22 tar -C /data -czf - . >"backup/$volume.tar.gz"
+  done
+)
+```
+
+Check the backup before you rely on it. Both commands print the file they look for, and an error if it is missing:
+
+```bash
+tar -tzf backup/secrets.tar.gz ./.store/secrets_encryption_key
+tar -tzf backup/db_data_container.tar.gz ./docker/PG_VERSION
+```
+
+Then start the stack again with `docker compose up -d`, or go on with the upgrade. Move `backup` to another machine and keep it as safe as a password: it holds every secret of the instance.
+
+**Restore**, from the directory that holds `backup`. This replaces the current database and secrets, and puts back the Compose file and `.env` that belong to them:
+
+```bash
+(
+  set -e
+  tar -tzf backup/secrets.tar.gz >/dev/null
+  tar -tzf backup/db_data_container.tar.gz >/dev/null
+  docker compose down
+  for volume in db_data_container secrets; do
+    docker run --rm -i -v "codeclarity_$volume:/data" alpine:3.22 \
+      sh -c 'find /data -mindepth 1 -delete && tar -C /data -xzf -' <"backup/$volume.tar.gz"
+  done
+  cp backup/docker-compose.yaml backup/.env .
+  docker compose up -d
+)
+```
+
+- To restore only the secrets, for example after losing the encryption key, run the same commands with `for volume in secrets` and without the `cp` line.
+- On a new host, copy `backup/docker-compose.yaml` and `backup/.env` into an empty directory and run `docker compose up -d` once, so that the volumes exist, then restore.
+- The `codeclarity_projects` volume (downloaded sources and uploaded archives) and, with AI scans, `codeclarity_ai-scan-records` are not part of this backup. To include them, add `projects` and `ai-scan-records` to both `for` lines.
+
 ## 🔄 Upgrade and Maintain
 
 - `docker compose up -d`: install, upgrade or start. Migrations run once, before the API and services start.
@@ -306,8 +356,8 @@ It updates every six hours. To update now, run `docker compose run --rm service-
 - Upgrading from a release that accepted any GitLab instance URL: an integration on a private address, or on plain `http`, now fails with `IntegrationInstanceUrlNotAllowed` until its host is listed in `GITLAB_ALLOWED_PRIVATE_HOSTS` (see [Self-Hosted GitLab](#-self-hosted-gitlab)). GitLab instances on public `https` addresses, such as gitlab.com, need nothing.
 - Upgrading from a release that kept sign-ins in the browser's storage: every user signs in once after the upgrade. The API now sets sign-ins as `Secure` cookies and refuses them on requests from other sites, so serve the app and `/api/*` from one HTTPS origin, as the shipped Caddyfile does. A proxy in front of Caddy must pass the browser's `Host` header through unchanged. Organization tokens are unchanged.
 - Upgrading to a release that limits sign-ins per client address: if a proxy or load balancer runs in front of Caddy, set `TRUSTED_PROXIES` in `.env` before you upgrade (see [Behind a proxy](#behind-a-proxy)). Otherwise all its users share one limit, and one client can keep everyone from signing in. Without such a proxy, nothing changes.
-- Upgrading to a release that encrypts integration secrets: **back up the database and the `codeclarity_secrets` volume first, and keep the two together**. The `migrate` job encrypts the stored GitHub and GitLab tokens and the ClickUp, Jira and Linear credentials with the key in that volume, all or nothing. If it stops because the key is missing or invalid, nothing was changed: restore the `codeclarity_secrets` volume and run `docker compose up -d` again.
-  - An older release cannot read the encrypted values. To go back, restore both backups, not only the older Compose file.
+- Upgrading to a release that encrypts integration secrets: **[back up the database and the `codeclarity_secrets` volume](#-back-up-and-restore) first, and keep the two together**. The `migrate` job encrypts the stored GitHub and GitLab tokens and the ClickUp, Jira and Linear credentials with the key in that volume, all or nothing. If it stops because the key is missing or invalid, nothing was changed: [restore the `codeclarity_secrets` volume](#-back-up-and-restore) and run `docker compose up -d` again.
+  - An older release cannot read the encrypted values. To go back, [restore both](#-back-up-and-restore), not only the older Compose file.
   - Analyses started while the stack upgrades may fail to clone; start them again afterwards.
   - Backups made before the upgrade still hold the tokens in plain text: keep them as safe as the tokens, or replace the tokens after the upgrade.
 - `docker compose down`: stop the stack. Data and secrets stay in their volumes.
@@ -318,7 +368,7 @@ It updates every six hours. To update now, run `docker compose run --rm service-
 > With monitoring on, Grafana alerts on failed or stale knowledge sources. Alerts show in Grafana until you add a contact point there. If you override `KNOWLEDGE_STALE_AFTER_HOURS_*` on the API, change the thresholds in the `grafana-alerting` config in `docker-compose.yaml` to match.
 
 > [!CAUTION]
-> Your data is stored in Docker volumes and persists between restarts. Back up the volumes, including `codeclarity_secrets`, before major updates.
+> Your data is stored in Docker volumes and persists between restarts. [Back them up](#-back-up-and-restore), including `codeclarity_secrets`, before major updates.
 
 ## 🤝 Contributing
 
