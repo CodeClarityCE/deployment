@@ -24,14 +24,19 @@ client_ip() {
 	wget -qO - --no-check-certificate "$@" https://localhost/api/ 2>/dev/null
 }
 
-# Starts Caddy with TRUSTED_PROXIES=$1 in .env, set as the Compose file sets it.
-start() {
-	[ -z "$caddy" ] || { kill "$caddy" && wait "$caddy" || true; }
+# Sets what the Compose file gives Caddy for TRUSTED_PROXIES=$1 in .env.
+set_proxies() {
 	value=$(sed -n 's/^ *CADDY_TRUSTED_PROXIES: //p' "$root/docker-compose.yaml")
 	# shellcheck disable=SC2034 # the Compose value reads it
 	TRUSTED_PROXIES=$1
 	eval "CADDY_TRUSTED_PROXIES=\"$value\""
 	export CADDY_TRUSTED_PROXIES
+}
+
+# Starts Caddy with TRUSTED_PROXIES=$1 in .env.
+start() {
+	[ -z "$caddy" ] || { kill "$caddy" && wait "$caddy" || true; }
+	set_proxies "$1"
 	caddy run --config "$root/config/Caddyfile" --adapter caddyfile >"$work/caddy.log" 2>&1 &
 	caddy=$!
 	tries=0
@@ -71,5 +76,27 @@ check "two trusted proxies: the API gets the client of the first" "1.2.3.4, 203.
 
 start "10.0.0.5"
 check "untrusted proxy: its header is ignored" 203.0.113.7 127.0.0.1
+
+# accepts VALUE: whether Caddy takes the Caddyfile with this TRUSTED_PROXIES.
+accepts() {
+	set_proxies "$1"
+	caddy validate --config "$root/config/Caddyfile" --adapter caddyfile >"$work/validate.log" 2>&1
+}
+
+if accepts "10.0.0.5 10.0.0.6"; then
+	echo "ok   addresses separated by spaces are accepted"
+else
+	failed=1
+	echo "FAIL addresses separated by spaces are refused"
+	cat "$work/validate.log"
+fi
+for value in "10.0.0.5,10.0.0.6" "10.0.0.5, 10.0.0.6" "proxy.example.com"; do
+	if accepts "$value"; then
+		failed=1
+		echo "FAIL '$value' is accepted"
+	else
+		echo "ok   '$value' is refused"
+	fi
+done
 
 exit $failed
