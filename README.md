@@ -121,13 +121,15 @@ Automatic certificates for a public `DOMAIN` need ports 80 and 443 reachable fro
 The API limits sign-ins, registrations and account emails per client address, so it needs the address of each user. When a proxy or load balancer runs in front of Caddy, list it in `.env`, then `docker compose up -d`:
 
 ```bash
-TRUSTED_PROXIES="10.0.0.5 192.168.10.0/24"
+TRUSTED_PROXIES="10.0.0.5 10.0.0.6"
 ```
 
-- Separate addresses and ranges with spaces. With several proxies in a row, list them all.
+- List IP addresses or ranges separated by spaces. Commas (as in `GITLAB_ALLOWED_PRIVATE_HOSTS`) and host names do not work. With several proxies in a row, list them all.
+- A bad value keeps Caddy from starting, so the whole site is down; `docker compose logs frontend` shows why.
 - The proxy must add the client's address to `X-Forwarded-For` and pass the browser's `Host` header through unchanged.
 - Use the address Caddy sees the proxy at: `remote_ip` in `docker compose logs frontend`. `client_ip` on the same line is the address the API gets, so check there that it is the user's.
-- List only proxies, because a listed address can claim any client address. For a proxy on the same host, Caddy may see the gateway of the Docker network. Other clients can have that address too. List it only when nothing but the proxy can reach the published ports.
+- List only proxies, never `0.0.0.0/0` or a range that also contains users. Caddy skips listed addresses when it looks for the client, so a user in such a range can choose the address they are counted under.
+- For a proxy on the same host, Caddy may see the gateway of the Docker network. Other clients can have that address too. List it only when nothing but the proxy can reach the published ports.
 
 Without this setting, Caddy ignores `X-Forwarded-For`. Every user behind the proxy then counts as one client, and together they get 20 sign-ins a minute.
 
