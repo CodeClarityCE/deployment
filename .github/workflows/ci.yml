@@ -67,7 +67,7 @@ jobs:
           persist-credentials: false
       - name: Test the client address Caddy gives the API
         run: |
-          docker run --rm --add-host api:127.0.0.1 -v "$GITHUB_WORKSPACE:/repo:ro" \
+          docker run --rm --sysctl net.ipv6.conf.all.disable_ipv6=1 --add-host api:127.0.0.1 -v "$GITHUB_WORKSPACE:/repo:ro" \
             "$CADDY_IMAGE" sh /repo/scripts/tests/client-ip.test.sh
 
   release:

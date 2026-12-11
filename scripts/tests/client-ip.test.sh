@@ -1,9 +1,10 @@
 #!/bin/sh
 # Tests the client address Caddy gives the API (X-Forwarded-For), with and without TRUSTED_PROXIES.
 # Runs config/Caddyfile in Caddy, with a second Caddy as the API that answers the address it got.
-# Needs caddy and wget, the Caddyfile's ports free and "api" resolving to this machine, so run it
-# in the Caddy image the frontend Dockerfile names:
-#   docker run --rm --add-host api:127.0.0.1 -v "$PWD:/repo:ro" <caddy image> sh /repo/scripts/tests/client-ip.test.sh
+# Needs caddy and wget, the Caddyfile's ports free, "api" resolving to this machine and no IPv6 (so
+# localhost is 127.0.0.1). Run it in the Caddy image the frontend Dockerfile names:
+#   docker run --rm --sysctl net.ipv6.conf.all.disable_ipv6=1 --add-host api:127.0.0.1 \
+#     -v "$PWD:/repo:ro" <caddy image> sh /repo/scripts/tests/client-ip.test.sh
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -90,12 +91,12 @@ else
 	echo "FAIL addresses separated by spaces are refused"
 	cat "$work/validate.log"
 fi
-for value in "10.0.0.5,10.0.0.6" "10.0.0.5, 10.0.0.6" "proxy.example.com"; do
-	if accepts "$value"; then
+for bad in "10.0.0.5,10.0.0.6" "10.0.0.5, 10.0.0.6" "proxy.example.com"; do
+	if accepts "$bad"; then
 		failed=1
-		echo "FAIL '$value' is accepted"
+		echo "FAIL '$bad' is accepted"
 	else
-		echo "ok   '$value' is refused"
+		echo "ok   '$bad' is refused"
 	fi
 done
 
