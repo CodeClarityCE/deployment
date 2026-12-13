@@ -116,9 +116,31 @@ The instance is then at `https://<DOMAIN>:8443`, and `http://<DOMAIN>:8080` redi
 
 Automatic certificates for a public `DOMAIN` need ports 80 and 443 reachable from the internet as themselves. Behind other ports, use your own certificate (`TLS_CERT` and `TLS_KEY`, see [TLS](#-tls)), or forward 80 and 443 to the published ports.
 
+### Behind a proxy
+
+The API limits sign-ins, registrations and account emails per client address, so it needs the address of each user. When a proxy or load balancer runs in front of Caddy, list it in `.env`, then `docker compose up -d`:
+
+```bash
+TRUSTED_PROXIES="10.0.0.5 10.0.0.6"
+```
+
+- List IP addresses or ranges separated by spaces. Commas (as in `GITLAB_ALLOWED_PRIVATE_HOSTS`) and host names do not work. With several proxies in a row, list them all.
+- A bad value keeps Caddy from starting, so the whole site is down; `docker compose logs frontend` shows why.
+- The proxy must add the client's address to `X-Forwarded-For` and pass the browser's `Host` header through unchanged.
+- Use the address Caddy sees the proxy at: `remote_ip` in `docker compose logs frontend`. `client_ip` on the same line is the address the API gets, so check there that it is the user's.
+- List only proxies, never `0.0.0.0/0` or a range that also contains users. Caddy skips listed addresses when it looks for the client, so a user in such a range can choose the address they are counted under.
+- For a proxy on the same host, Caddy may see the gateway of the Docker network. Other clients can have that address too. List it only when nothing but the proxy can reach the published ports.
+
+Without this setting, Caddy ignores `X-Forwarded-For`. Every user behind the proxy then counts as one client, and together they get 20 sign-ins a minute.
+
+Docker can hide client addresses in the same way, with no proxy of yours:
+
+- **IPv6:** the stack's network is IPv4-only, so by default Docker [passes connections to the host's IPv6 addresses on to the container's IPv4 address](https://docs.docker.com/engine/network/port-publishing/) through its userland proxy. Caddy may then see one gateway address for all IPv6 clients, which share one limit. If that matters, publish the instance on IPv4 only (no `AAAA` record for `DOMAIN`).
+- **Rootless Docker:** published ports [do not pass on client addresses by default](https://docs.docker.com/engine/security/rootless/troubleshoot/#docker-run--p-does-not-propagate-source-ip-addresses).
+
 ## 🔐 Secrets
 
-Every secret is generated on first start into the `codeclarity_secrets` Docker volume and never regenerated: the Postgres, role, pgbouncer and RabbitMQ passwords, the JWT signing keys, the internal certificate authority with the Postgres and RabbitMQ certificates, the cookie secret and the Grafana admin password. Each service mounts a volume holding only what it reads. No secret lives in this repository or in `.env`.
+Every secret is generated on first start into the `codeclarity_secrets` Docker volume and never regenerated: the Postgres, role, pgbouncer and RabbitMQ passwords, the JWT signing keys, the internal certificate authority with the Postgres and RabbitMQ certificates, the cookie secret, the Grafana admin password, and the key that encrypts secrets the API stores (such as model endpoint keys), which only the API mounts (and the AI scan service, once it ships). Each service mounts a volume holding only what it reads. No secret lives in this repository or in `.env`.
 
 The Grafana admin password (user `admin`) is printed by:
 
@@ -126,7 +148,7 @@ The Grafana admin password (user `admin`) is printed by:
 docker compose run --rm --no-deps --entrypoint cat grafana /run/codeclarity/admin_password
 ```
 
-Back up the `codeclarity_secrets` volume with the database: a restored database without its secrets locks the services out.
+Back up the `codeclarity_secrets` volume with the database: a restored database without its secrets locks the services out, and stored keys cannot be decrypted without that encryption key.
 
 ## 🦊 Self-Hosted GitLab
 
@@ -139,6 +161,40 @@ GITLAB_ALLOWED_PRIVATE_HOSTS=gitlab.internal.example,10.0.0.5
 ```
 
 Entries are host names or IP addresses, comma-separated, matched against the host of the instance URL (without the port). Only list hosts you run: a listed host may resolve to any address. Empty by default.
+
+## 🤖 AI Scans (preview)
+
+AI scans are off by default. Start their services with the `ai-scans` profile (`COMPOSE_PROFILES=ai-scans` in `.env`), then an organization ADMIN turns AI scans on in organization settings and adds a model endpoint on the same card. Each organization uses only its own endpoints. Verify checks the values before saving, Test connection checks a saved endpoint again, and the service checks every endpoint every 10 minutes and before each scan.
+
+An Ollama endpoint must serve at least 131,072 tokens of context. Build its model tag from this Modelfile (the measured configuration: Qwen4-35B-A3B with the measured sampling and seed). The scan sends no sampling settings of its own, so the Modelfile's values are the ones used, and the scan record notes that sampling came from the Modelfile:
+
+```text
+FROM qwen4:35b-a3b
+PARAMETER num_ctx 131072
+PARAMETER temperature 1.0
+PARAMETER top_p 0.95
+PARAMETER seed 4242
+```
+
+```bash
+ollama create qwen4-35b-a3b-scan:128k -f Modelfile
+```
+
+Enter `qwen4-35b-a3b-scan:128k` as the endpoint's model. The start dialog labels an Ollama endpoint "measured" when its tag names `qwen4-35b-a3b`; any other model is "unmeasured".
+
+Endpoint URLs on private, loopback or link-local addresses (cloud metadata included) are refused, by the API when saving or verifying and by the scan service on every connection, so an organization cannot reach internal services through a scan. An Ollama on the Docker host or your LAN needs its host listed in `.env`, then `docker compose up -d`:
+
+```bash
+AI_SCAN_ALLOWED_PRIVATE_HOSTS=192.168.1.20,ollama.lan
+```
+
+Entries are host names or IP addresses, comma-separated, matched against the host of the endpoint URL (without the port). For an Ollama on the Docker host, start it listening on the host's LAN address (`OLLAMA_HOST=0.0.0.0`), use `http://<that address>:11434` as the base URL and list that address. Only list hosts you run.
+
+An Anthropic endpoint is hosted: before it is saved, and again when its kind, model or base URL changes, an organization ADMIN reads what is sent, to whom and for how long, and ticks that they are authorized to send the organization's source code to Anthropic. The consent is recorded with the ADMIN, time and text version, and each hosted scan pins it in its record. Withdrawing consent on the endpoint disables it and stops its active scans; it stops future sending but cannot recall code already sent, which stays under the provider's terms. CodeClarity's own copy in scan records expires after `AI_SCAN_RECORD_RETENTION_DAYS` (default 90), or at once when the scans are deleted. An ADMIN can also keep a project off hosted endpoints in its settings.
+
+Scans wait in a queue until a scan service replica is free and their endpoint has room. An endpoint's **max concurrent scans** sets that room; Ollama endpoints with the same base URL share it, across organizations, at the smallest value among them. A scan waiting at a checkpoint frees its room; once answered, it queues again until there is room. A project runs one active scan (queued, running or waiting) at a time, and an organization `AI_SCAN_MAX_ACTIVE_PER_ORG` (default 2).
+
+One replica pair (`service-ai-scan-1` and `ai-scan-tools-1`) runs one scan at a time. To run two scans at once, add a second pair in a `docker-compose.override.yaml` next to `docker-compose.yaml`: copy both services with `-2` names, give the copies their own `ai-scan-scratch-2` and `ai-scan-socket-2` volumes (declared under `volumes:`), point `service-ai-scan-2`'s `depends_on` at `ai-scan-tools-2`, keep the shared `ai-scan-records` volume, then set `AI_SCAN_REPLICAS=2` in `.env` and run `docker compose up -d`. Each worker logs a warning naming both numbers while `AI_SCAN_REPLICAS` differs from the workers listening on the step queue. Record downloads go through `service-ai-scan-1`, so keep that pair running.
 
 ## 🧩 Optional Components
 
@@ -249,6 +305,7 @@ It updates every six hours. To update now, run `docker compose run --rm service-
 - Upgrading from a release with GitHub and GitLab sign-in settings: sign-in with GitHub or GitLab is gone (it never worked), so `GITHUB_AUTH_*` and `GITLAB_AUTH_*` in `.env` are unused and can go. GitHub and GitLab integrations, which use access tokens, are unchanged. A user who signed up with GitHub or GitLab signs in with a password once you set one: `docker compose run --rm api create-user --email <their email> --name "First Last" --password '...' --reset-password`.
 - Upgrading from a release that accepted any GitLab instance URL: an integration on a private address, or on plain `http`, now fails with `IntegrationInstanceUrlNotAllowed` until its host is listed in `GITLAB_ALLOWED_PRIVATE_HOSTS` (see [Self-Hosted GitLab](#-self-hosted-gitlab)). GitLab instances on public `https` addresses, such as gitlab.com, need nothing.
 - Upgrading from a release that kept sign-ins in the browser's storage: every user signs in once after the upgrade. The API now sets sign-ins as `Secure` cookies and refuses them on requests from other sites, so serve the app and `/api/*` from one HTTPS origin, as the shipped Caddyfile does. A proxy in front of Caddy must pass the browser's `Host` header through unchanged. Organization tokens are unchanged.
+- Upgrading to a release that limits sign-ins per client address: if a proxy or load balancer runs in front of Caddy, set `TRUSTED_PROXIES` in `.env` before you upgrade (see [Behind a proxy](#behind-a-proxy)). Otherwise all its users share one limit, and one client can keep everyone from signing in. Without such a proxy, nothing changes.
 - `docker compose down`: stop the stack. Data and secrets stay in their volumes.
 - `docker compose logs -f <service>`: follow a service's logs.
 - `docker compose pull`: download the images again.

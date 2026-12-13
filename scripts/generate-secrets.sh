@@ -48,6 +48,10 @@ password() {
 	openssl rand -hex 32 >"$1"
 }
 
+hex_key() {
+	openssl rand -hex 32 >"$1"
+}
+
 ec_key() {
 	openssl ecparam -name secp521r1 -genkey -noout -out "$1" 2>/dev/null
 }
@@ -83,6 +87,8 @@ for name in postgres cc_api cc_service cc_follower cc_plugin cc_knowledge cc_exp
 	once "${name}_password" password
 done
 once rabbitmq_salt salt
+# Encrypts secrets the API stores, such as model endpoint keys.
+once secrets_encryption_key hex_key
 once ca.key rsa_key
 once ca.crt ca_cert
 once postgres.key rsa_key
@@ -118,7 +124,7 @@ env_file() {
 }
 
 umask 022
-for view in db pgbouncer rabbitmq knowledge-restore migrate api service follower plugin knowledge grafana exporter; do
+for view in db pgbouncer rabbitmq knowledge-restore migrate api service follower plugin knowledge grafana exporter ai-scan; do
 	copy "$view/ca.crt" ca.crt
 done
 
@@ -175,6 +181,11 @@ env_file api/.env.prod "PG_DB_PASSWORD=$(secret cc_api)" "AMQP_PASSWORD=$(secret
 	"COOKIE_SECRET=$(secret cookie_secret)"
 copy api-jwt/private.pem jwt_private.pem
 copy api-jwt/public.pem jwt_public.pem
+# Only the api service mounts this view; the jobs sharing the api view never see the key.
+# The ai-scan view is service-ai-scan's worker: the key, plus the service role and broker passwords.
+copy api-secrets-key/key secrets_encryption_key
+env_file ai-scan/env "SECRETS_ENCRYPTION_KEY=$(cat "$store/secrets_encryption_key")" \
+	"PG_DB_PASSWORD=$(secret cc_service)" "AMQP_PASSWORD=$(secret rabbitmq)"
 for role in service follower plugin knowledge; do
 	env_file "$role/env" "PG_DB_PASSWORD=$(secret "cc_$role")" "AMQP_PASSWORD=$(secret rabbitmq)"
 done

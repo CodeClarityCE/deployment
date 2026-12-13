@@ -1,9 +1,14 @@
 # DOMAIN picks the certificate: Caddy's internal CA for localhost, ACME for a public name.
-# CADDY_TLS, CADDY_ACME_CA and CADDY_HTTPS_PORT are set by the Compose file from .env.
+# CADDY_TLS, CADDY_ACME_CA, CADDY_HTTPS_PORT and CADDY_TRUSTED_PROXIES are set by the Compose file from .env.
 {
 	{$CADDY_ACME_CA}
 	# The redirect below replaces Caddy's own, which always points at port 443.
 	auto_https disable_redirects
+	# The client is the last X-Forwarded-For address that is not a trusted proxy.
+	servers {
+		{$CADDY_TRUSTED_PROXIES}
+		trusted_proxies_strict
+	}
 }
 
 # HTTP to HTTPS on the published HTTPS port. ACME HTTP challenges are still answered here.
@@ -22,7 +27,10 @@ http://{$DOMAIN} {
 
 	handle /api/* {
 		uri strip_prefix /api
-		reverse_proxy api:3000
+		reverse_proxy api:3000 {
+			# Only the client's address, which the API limits sign-ins by.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	root * /srv/app/dist
